@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Tester le code des nœuds n8n
+        run: node tests/test-analyser.js
+
+      - name: Vérifier que le workflow est à jour avec le code
+        run: |
+          node build-workflow.js
+          git diff --exit-code workflow/ || (echo "Le workflow n'est pas à jour : lancez node build-workflow.js" && exit 1)

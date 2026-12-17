@@ -1,0 +1,278 @@
+{
+  "name": "Facto : relances des factures impayées",
+  "nodes": [
+    {
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Lancer à la main",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Chaque matin (lun.-ven., 8 h)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Paramètres",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        100
+      ],
+      "notes": "Seuils en jours depuis la date de facture. Laisser date_du_jour vide pour utiliser la date du jour.",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p1",
+              "name": "dossier",
+              "type": "string",
+              "value": "C:/Facto/export"
+            },
+            {
+              "id": "p2",
+              "name": "jours_relance_1",
+              "type": "number",
+              "value": 30
+            },
+            {
+              "id": "p3",
+              "name": "jours_relance_2",
+              "type": "number",
+              "value": 45
+            },
+            {
+              "id": "p4",
+              "name": "jours_relance_3",
+              "type": "number",
+              "value": 60
+            },
+            {
+              "id": "p5",
+              "name": "signature",
+              "type": "string",
+              "value": "Votre entreprise"
+            },
+            {
+              "id": "p6",
+              "name": "date_du_jour",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Lire l'export Facto",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "fileSelector": "={{ $json.dossier }}/facto-suivi-paiements.csv",
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Lire le CSV",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "options": {
+          "delimiter": ";",
+          "headerRow": true
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Analyser les impayés",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Nœud Code n8n « Analyser les impayés » (mode : Run Once for All Items).\n// Entrée : une ligne par facture, lue depuis l'export « Suivi des paiements » de Facto.\n// Sortie : une ligne par facture à relancer, avec son niveau de relance et un brouillon de message.\n//\n// Ce fichier est la source du code collé dans le workflow : il est testé par tests/test-analyser.js.\n\nconst settings = $('Paramètres').first().json;\nconst seuils = [\n  { niveau: 3, jours: Number(settings.jours_relance_3), action: 'Appeler le client' },\n  { niveau: 2, jours: Number(settings.jours_relance_2), action: 'Relance ferme par e-mail' },\n  { niveau: 1, jours: Number(settings.jours_relance_1), action: 'Relance amicale par e-mail' },\n];\nconst aujourdhui = settings.date_du_jour || new Date().toISOString().slice(0, 10);\n\n// Les en-têtes du CSV peuvent commencer par le BOM UTF-8 : on le retire.\nconst propre = (ligne) => Object.fromEntries(\n  Object.entries(ligne).map(([cle, valeur]) => [cle.replace(/^\\uFEFF/, '').trim(), String(valeur ?? '').trim()])\n);\n// Facto écrit les montants avec une virgule (« 1500,00 ») : on les convertit en centimes entiers.\nconst centimes = (texte) => {\n  if (!/^\\d+(,\\d{1,2})?$/.test(texte)) return null;\n  const [euros, decimales = ''] = texte.split(',');\n  return Number(euros) * 100 + Number(decimales.padEnd(2, '0'));\n};\nconst euros = (c) => (c / 100).toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, '\\u202f') + ' €';\nconst joursEntre = (debut, fin) => Math.round((Date.parse(fin) - Date.parse(debut)) / 86400000);\n// Facto protège les cellules qui ressemblent à une formule avec une apostrophe : on l'enlève pour l'affichage.\nconst texte = (valeur) => valeur.replace(/^'(?=[=+\\-@])/, '');\n\nconst relances = [];\nconst ignorees = [];\nfor (const item of $input.all()) {\n  const f = propre(item.json);\n  const numero = f['N° facture'];\n  if (!numero) continue; // ligne vide en fin de fichier\n  const reste = centimes(f['Reste TTC']);\n  const date = f['Date facture'];\n\n  if (f['Statut'] === 'À vérifier') { ignorees.push({ numero, raison: 'montant à vérifier dans Facto' }); continue; }\n  if (reste === null) { ignorees.push({ numero, raison: `reste à payer illisible (« ${f['Reste TTC']} »)` }); continue; }\n  if (reste === 0) continue; // payée ou avoir total\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {\n    ignorees.push({ numero, raison: `date de facture illisible (« ${date} »)` }); continue;\n  }\n  const age = joursEntre(date, aujourdhui);\n  if (age < 0) { ignorees.push({ numero, raison: 'date de facture dans le futur' }); continue; }\n  const seuil = seuils.find((s) => age >= s.jours);\n  if (!seuil) continue; // trop récente pour être relancée\n\n  const client = texte(f['Client']);\n  const chantier = texte(f['Chantier / chef de chantier']);\n  const partiel = f['Statut'] === 'Partiellement payée';\n  const objet = `Facture ${numero} : ${euros(reste)} restant à régler`;\n  // Le workflow ne sait pas si une relance a déjà été envoyée : le message ne doit jamais l'affirmer.\n  const facture = `la facture ${numero} du ${date.split('-').reverse().join('/')}${chantier ? ` (${chantier})` : ''}`;\n  const message = [\n    'Bonjour,',\n    '',\n    seuil.niveau === 1\n      ? `Sauf erreur de notre part, ${facture} n'est pas encore entièrement réglée.`\n      : `À ce jour, ${facture}, émise il y a ${age} jours, n'est toujours pas entièrement réglée.`,\n    partiel\n      ? `Nous avons bien reçu un premier règlement ; il reste ${euros(reste)} TTC à régler.`\n      : `Le montant restant à régler est de ${euros(reste)} TTC.`,\n    seuil.niveau === 1\n      ? 'Si le règlement a déjà été effectué, merci de ne pas tenir compte de ce message.'\n      : 'Merci de procéder au règlement dans les meilleurs délais, ou de nous contacter si vous rencontrez une difficulté.',\n    '',\n    'Cordialement,',\n    settings.signature,\n  ].join('\\n');\n\n  relances.push({ json: {\n    numero, client, chantier, date_facture: date, jours: age,\n    reste_centimes: reste, reste: euros(reste), partiel,\n    niveau: seuil.niveau, action: seuil.action, objet, message,\n  } });\n}\n\nrelances.sort((a, b) => b.json.niveau - a.json.niveau || b.json.jours - a.json.jours);\n// Les factures ignorées sont jointes au premier élément pour apparaître dans le rapport.\nif (relances.length) relances[0].json.ignorees = ignorees;\nreturn relances.length ? relances : [{ json: { aucune_relance: true, ignorees } }];\n"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Construire le rapport",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Nœud Code n8n « Construire le rapport » (mode : Run Once for All Items).\n// Entrée : la sortie de « Analyser les impayés ». Sortie : un seul élément avec le rapport en Markdown.\n\nconst settings = $('Paramètres').first().json;\nconst aujourdhui = settings.date_du_jour || new Date().toISOString().slice(0, 10);\nconst lignes = $input.all().map((item) => item.json);\nconst relances = lignes.filter((l) => !l.aucune_relance);\nconst ignorees = lignes.flatMap((l) => l.ignorees || []);\nconst euros = (c) => (c / 100).toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, '\\u202f') + ' €';\nconst total = relances.reduce((somme, r) => somme + r.reste_centimes, 0);\nconst cellule = (v) => String(v).replace(/\\|/g, '\\\\|');\n\nconst rapport = [\n  `# Relances de factures du ${aujourdhui.split('-').reverse().join('/')}`,\n  '',\n  relances.length\n    ? `**${relances.length} facture(s) à relancer**, pour un total de **${euros(total)} TTC**.`\n    : 'Aucune facture à relancer aujourd\\'hui.',\n  '',\n];\nif (relances.length) {\n  rapport.push('| Niveau | Facture | Client | Retard | Reste TTC | Action |', '|---|---|---|---|---|---|');\n  for (const r of relances) {\n    rapport.push(`| ${r.niveau} | ${cellule(r.numero)} | ${cellule(r.client)} | ${r.jours} j | ${r.reste} | ${r.action} |`);\n  }\n  rapport.push('', '## Messages prêts à envoyer', '');\n  for (const r of relances) {\n    rapport.push(`### ${r.numero} · ${r.client}`, '', `**Objet :** ${r.objet}`, '', '```text', r.message, '```', '');\n  }\n}\nif (ignorees.length) {\n  rapport.push('## À vérifier à la main', '');\n  for (const i of ignorees) rapport.push(`- ${i.numero} : ${i.raison}`);\n  rapport.push('');\n}\n\nreturn [{ json: {\n  date: aujourdhui,\n  nombre: relances.length,\n  total: euros(total),\n  rapport: rapport.join('\\n'),\n  fichier: `relances-${aujourdhui}.md`,\n} }];\n"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Créer le fichier",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        100
+      ],
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "rapport",
+        "options": {
+          "fileName": "={{ $json.fichier }}",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Enregistrer le rapport",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        100
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Paramètres').first().json.dossier }}/{{ $('Construire le rapport').first().json.fichier }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Lancer à la main": {
+      "main": [
+        [
+          {
+            "node": "Paramètres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chaque matin (lun.-ven., 8 h)": {
+      "main": [
+        [
+          {
+            "node": "Paramètres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Paramètres": {
+      "main": [
+        [
+          {
+            "node": "Lire l'export Facto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire l'export Facto": {
+      "main": [
+        [
+          {
+            "node": "Lire le CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire le CSV": {
+      "main": [
+        [
+          {
+            "node": "Analyser les impayés",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyser les impayés": {
+      "main": [
+        [
+          {
+            "node": "Construire le rapport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construire le rapport": {
+      "main": [
+        [
+          {
+            "node": "Créer le fichier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Créer le fichier": {
+      "main": [
+        [
+          {
+            "node": "Enregistrer le rapport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

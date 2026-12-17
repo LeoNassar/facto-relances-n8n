@@ -1,0 +1,9 @@
+﻿N° facture;Chantier / chef de chantier;Bon de commande;HT;TVA;Date facture;Payé le;Réception du bon;Client;TTC;Réglé TTC;Reste TTC;Statut;Versements TTC;Notes
+FAC-2026-00134;Borne de recharge;;1600,00;320,00;2026-12-10;;;Garage Leroy;1920,00;0,00;1920,00;À régler;;
+FAC-2026-00131;Prises et interrupteurs;;420,00;84,00;2026-11-25;;;Mme Garcia;504,00;0,00;504,00;À régler;;
+FAC-2026-00125;Éclairage extérieur;;860,00;172,00;2026-11-10;2026-11-28;;Boulangerie Petit;1032,00;1032,00;0,00;Payée;2026-11-28 : 1032,00;
+FAC-2026-00118;Dépannage chauffe-eau;;180,00;36,00;2026-11-02;;;M. Martin;216,00;0,00;216,00;À régler;;
+FAC-2026-00112;Mise aux normes cuisine;;2400,00;480,00;2026-10-20;2026-11-05;;SCI Les Tilleuls;2880,00;1000,00;1880,00;Partiellement payée;2026-11-05 : 1000,00;
+FAC-2026-00101;Rénovation tableau électrique;;1250,00;250,00;2026-09-15;;;Dupont Habitat;1500,00;0,00;1500,00;À régler;;
+FAC-2026-00097;Ancien chantier (montant à confirmer);;300,00;60,00;2026-08-30;;;Cabinet Roux;360,00;0,00;;À vérifier;;
+FAC-2026-00089;Câblage bureau;;500,00;100,00;2026-08-01;;;'=Société Test;600,00;0,00;600,00;À régler;;
